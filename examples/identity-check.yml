@@ -1,0 +1,27 @@
+name: Identity check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: go install github.com/threeindex/git-pinverity/cmd/git-pinverity@v0.1.0
+      - name: Check commits against the base branch policy
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: git pinverity verify --range "$BASE..$HEAD" --policy-ref "$BASE"
