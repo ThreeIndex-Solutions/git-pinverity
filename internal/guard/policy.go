@@ -22,6 +22,9 @@ type Policy struct {
 	AllowedRemotes      []string `json:"allowedRemotes,omitempty"`
 	RequireSigned       bool     `json:"requireSignedCommits,omitempty"`
 	IgnoreAuthors       bool     `json:"ignoreAuthors,omitempty"`
+	// AllowGitHubWebCommits accepts commits whose committer is GitHub's web
+	// interface, such as merges made there. Authors are still checked.
+	AllowGitHubWebCommits bool `json:"allowGitHubWebCommits,omitempty"`
 }
 
 // ParsePolicy reads a policy strictly. Unknown or malformed content is an error,
@@ -76,14 +79,17 @@ func (p *Policy) EmailAllowed(email string) bool {
 }
 
 // RemoteAllowed reports whether a push URL matches an allowed remote pattern.
+// It compares the URL as written; CheckPush also resolves SSH host aliases.
 func (p *Policy) RemoteAllowed(url string) bool {
 	if len(p.AllowedRemotes) == 0 {
 		return true
 	}
 	target, ok := NormalizeRemote(url)
-	if !ok {
-		return false
-	}
+	return ok && p.matches(target)
+}
+
+// matches compares a "host/owner/repo" destination with the allowed patterns.
+func (p *Policy) matches(target string) bool {
 	for _, pattern := range p.AllowedRemotes {
 		pattern = strings.ToLower(pattern)
 		if prefix, deep := strings.CutSuffix(pattern, "/**"); deep {
@@ -97,46 +103,4 @@ func (p *Policy) RemoteAllowed(url string) bool {
 		}
 	}
 	return false
-}
-
-// NormalizeRemote turns SSH and HTTPS remote URLs into "host/owner/repo".
-// Local paths and unrecognised forms are rejected.
-func NormalizeRemote(url string) (string, bool) {
-	rest := strings.TrimSpace(url)
-	scheme, after, hasScheme := strings.Cut(rest, "://")
-	if hasScheme {
-		switch strings.ToLower(scheme) {
-		case "ssh", "https", "http", "git", "git+ssh":
-		default:
-			return "", false
-		}
-		rest = after
-	}
-	host, repo, ok := strings.Cut(rest, "/")
-	if !hasScheme {
-		// scp-like form: [user@]host:owner/repo
-		host, repo, ok = strings.Cut(rest, ":")
-		if strings.Contains(host, "/") {
-			return "", false
-		}
-	}
-	if !ok {
-		return "", false
-	}
-	if at := strings.LastIndex(host, "@"); at >= 0 {
-		host = host[at+1:]
-	}
-	if hasScheme {
-		host, _, _ = strings.Cut(host, ":")
-	}
-	repo = strings.TrimSuffix(strings.Trim(repo, "/"), ".git")
-	if len(host) < 2 || repo == "" {
-		return "", false
-	}
-	for _, segment := range strings.Split(repo, "/") {
-		if segment == "." || segment == ".." || segment == "" {
-			return "", false
-		}
-	}
-	return strings.ToLower(host + "/" + repo), true
 }

@@ -10,10 +10,22 @@ import (
 // ErrNoRules means there is neither a pin nor a team policy to check against.
 var ErrNoRules = errors.New("nothing to check against: run 'git pinverity pin' or 'git pinverity init'")
 
+// githubWeb is the committer GitHub records for commits made in its web interface.
+const githubWeb = "noreply@github.com"
+
+const (
+	fixIdentity = "commit with an allowed address: check git config user.email, the GIT_AUTHOR_EMAIL and GIT_COMMITTER_EMAIL variables, and --author"
+	fixCommits  = "rewrite the commits with an allowed identity (for the latest one: git commit --amend --reset-author)"
+	fixRemote   = "push to an allowed destination, or change allowedRemotes in " + PolicyFile + " through review"
+	fixSigning  = "sign the commits (for the latest one: git commit --amend -S)"
+	fixTag      = "delete the tag and create it again with an allowed identity"
+)
+
 // Violation is one broken rule.
 type Violation struct {
 	Subject string
 	Message string
+	Fix     string
 }
 
 func (v Violation) String() string { return v.Subject + ": " + v.Message }
@@ -25,11 +37,11 @@ func (r Repo) identity(ctx context.Context, role string) (Pin, error) {
 	if err != nil {
 		return Pin{}, err
 	}
-	open, end := strings.LastIndex(ident, "<"), strings.LastIndex(ident, ">")
-	if open < 0 || end < open {
+	open := strings.LastIndex(ident, "<")
+	if open < 0 || emailOf(ident) == "" {
 		return Pin{}, fmt.Errorf("unreadable %s identity", strings.ToLower(role))
 	}
-	return Pin{Name: strings.TrimSpace(ident[:open]), Email: ident[open+1 : end]}, nil
+	return Pin{Name: strings.TrimSpace(ident[:open]), Email: emailOf(ident)}, nil
 }
 
 // CheckIdentity verifies the identity that the next commit would use.
@@ -38,6 +50,7 @@ func (r Repo) CheckIdentity(ctx context.Context, pin Pin, policy *Policy) ([]Vio
 		return nil, ErrNoRules
 	}
 	var out []Violation
+	add := func(subject, message string) { out = append(out, Violation{subject, message, fixIdentity}) }
 	for _, role := range []string{"AUTHOR", "COMMITTER"} {
 		if role == "AUTHOR" && policy != nil && policy.IgnoreAuthors {
 			continue
@@ -48,23 +61,30 @@ func (r Repo) CheckIdentity(ctx context.Context, pin Pin, policy *Policy) ([]Vio
 		}
 		subject := strings.ToLower(role)
 		if pin.Email != "" && !strings.EqualFold(id.Email, pin.Email) {
-			out = append(out, Violation{subject, fmt.Sprintf("%s does not match the pinned email %s", id.Email, pin.Email)})
+			add(subject, fmt.Sprintf("%s does not match the pinned email %s", id.Email, pin.Email))
 		}
 		if pin.Name != "" && id.Name != pin.Name {
-			out = append(out, Violation{subject, fmt.Sprintf("name %q does not match the pinned name %q", id.Name, pin.Name)})
+			add(subject, fmt.Sprintf("name %q does not match the pinned name %q", id.Name, pin.Name))
 		}
 		if policy != nil && !policy.EmailAllowed(id.Email) {
-			out = append(out, Violation{subject, id.Email + " is not allowed by " + PolicyFile})
+			add(subject, id.Email+" is not allowed by "+PolicyFile)
 		}
 	}
 	return out, nil
 }
 
-// CheckCommits verifies existing commits selected by revision arguments.
+// CheckCommits verifies the commits in a revision range against the policy.
 // Signature checks test that a signature is present, not who made it.
 func (r Repo) CheckCommits(ctx context.Context, pin Pin, policy *Policy, revRange string) ([]Violation, int, error) {
 	if pin.Email == "" && policy == nil {
 		return nil, 0, ErrNoRules
+	}
+	shallow, err := r.git(ctx, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return nil, 0, err
+	}
+	if shallow == "true" {
+		return nil, 0, errors.New("this is a shallow clone, so commits may be missing: fetch the full history (fetch-depth: 0)")
 	}
 	// --end-of-options stops user input from being read as a Git option.
 	return r.checkList(ctx, pin, policy, "--end-of-options", revRange)
@@ -73,47 +93,59 @@ func (r Repo) CheckCommits(ctx context.Context, pin Pin, policy *Policy, revRang
 // checkList checks the commits that "git rev-list args..." selects.
 // Callers must not pass unvalidated user input in an option position.
 func (r Repo) checkList(ctx context.Context, pin Pin, policy *Policy, revs ...string) ([]Violation, int, error) {
-	args := append([]string{"rev-list"}, revs...)
-	list, err := r.git(ctx, args...)
+	list, err := r.git(ctx, append([]string{"--no-replace-objects", "rev-list"}, revs...)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	commits, err := r.readObjects(ctx, strings.Fields(list))
 	if err != nil {
 		return nil, 0, err
 	}
 	var out []Violation
-	shas := strings.Fields(list)
-	for _, sha := range shas {
-		line, err := r.git(ctx, "show", "-s", "--no-show-signature", "--format=%ae%x00%ce", sha)
-		if err != nil {
-			return nil, 0, err
-		}
-		author, committer, ok := strings.Cut(line, "\x00")
-		if !ok {
-			return nil, 0, fmt.Errorf("unreadable commit %s", sha)
-		}
-		subject := "commit " + sha[:min(12, len(sha))]
-		if pin.Email != "" && !strings.EqualFold(committer, pin.Email) {
-			out = append(out, Violation{subject, "committer " + committer + " does not match the pinned email " + pin.Email})
+	for _, c := range commits {
+		subject := "commit " + c.id[:min(12, len(c.id))]
+		add := func(message, fix string) { out = append(out, Violation{subject, message, fix}) }
+		web := policy != nil && policy.AllowGitHubWebCommits && strings.EqualFold(c.committer, githubWeb)
+		if pin.Email != "" && !web && !strings.EqualFold(c.committer, pin.Email) {
+			add("committer "+c.committer+" does not match the pinned email "+pin.Email, fixCommits)
 		}
 		if policy == nil {
 			continue
 		}
-		if !policy.IgnoreAuthors && !policy.EmailAllowed(author) {
-			out = append(out, Violation{subject, "author " + author + " is not allowed by " + PolicyFile})
+		if !policy.IgnoreAuthors && !policy.EmailAllowed(c.author) {
+			add("author "+c.author+" is not allowed by "+PolicyFile, fixCommits)
 		}
-		if !policy.EmailAllowed(committer) {
-			out = append(out, Violation{subject, "committer " + committer + " is not allowed by " + PolicyFile})
+		if !web && !policy.EmailAllowed(c.committer) {
+			add("committer "+c.committer+" is not allowed by "+PolicyFile, fixCommits)
 		}
-		if policy.RequireSigned {
-			raw, err := r.git(ctx, "cat-file", "commit", sha)
-			if err != nil {
-				return nil, 0, err
-			}
-			header, _, _ := strings.Cut(raw, "\n\n")
-			if !strings.Contains(header, "\ngpgsig") {
-				out = append(out, Violation{subject, "is not signed"})
-			}
+		if policy.RequireSigned && !c.signed {
+			add("is not signed", fixSigning)
 		}
 	}
-	return out, len(shas), nil
+	return out, len(commits), nil
+}
+
+// checkTag checks who created an annotated tag, following tags of tags.
+func (r Repo) checkTag(ctx context.Context, pin Pin, policy *Policy, ref, id string) ([]Violation, error) {
+	var out []Violation
+	for depth := 0; depth < 10; depth++ {
+		objects, err := r.readObjects(ctx, []string{id})
+		if err != nil {
+			return nil, err
+		}
+		tag := objects[0]
+		if tag.kind != "tag" {
+			return out, nil
+		}
+		if pin.Email != "" && !strings.EqualFold(tag.committer, pin.Email) {
+			out = append(out, Violation{ref, "tagger " + tag.committer + " does not match the pinned email " + pin.Email, fixTag})
+		}
+		if policy != nil && !policy.EmailAllowed(tag.committer) {
+			out = append(out, Violation{ref, "tagger " + tag.committer + " is not allowed by " + PolicyFile, fixTag})
+		}
+		id = tag.target
+	}
+	return nil, fmt.Errorf("%s: too many nested tags", ref)
 }
 
 // CheckPush applies the rules to a push, using the lines Git gives a pre-push
@@ -123,12 +155,18 @@ func (r Repo) CheckPush(ctx context.Context, pin Pin, policy *Policy, remote, ur
 		return nil, ErrNoRules
 	}
 	var out []Violation
-	if policy != nil && !policy.RemoteAllowed(url) {
-		shown := "the push URL"
-		if normalized, ok := NormalizeRemote(url); ok {
-			shown = normalized
+	if policy != nil && len(policy.AllowedRemotes) > 0 {
+		target, known, err := destination(ctx, url)
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, Violation{"remote " + remote, shown + " is not an allowed destination in " + PolicyFile})
+		if !known || !policy.matches(target) {
+			shown := "the push URL"
+			if known {
+				shown = target
+			}
+			out = append(out, Violation{"remote " + remote, shown + " is not an allowed destination in " + PolicyFile, fixRemote})
+		}
 	}
 	for _, line := range strings.Split(strings.TrimSpace(refs), "\n") {
 		if line == "" {
@@ -138,21 +176,26 @@ func (r Repo) CheckPush(ctx context.Context, pin Pin, policy *Policy, remote, ur
 		if len(fields) != 4 {
 			return nil, fmt.Errorf("unexpected pre-push input")
 		}
-		local, old := fields[1], fields[3]
+		ref, local, old := fields[2], fields[1], fields[3]
 		if !isObjectID(local) || !isObjectID(old) {
 			return nil, fmt.Errorf("unexpected pre-push input")
 		}
 		if strings.Trim(local, "0") == "" { // deleting a remote ref
 			continue
 		}
-		// Only commits the remote does not already have are checked.
-		revs := []string{local, "--not", "--remotes=" + remote}
+		found, err := r.checkTag(ctx, pin, policy, ref, local)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, found...)
+		// Commits already published on any remote are not checked again.
+		revs := []string{local, "--not", "--remotes"}
 		if strings.Trim(old, "0") != "" {
 			if _, err := r.git(ctx, "cat-file", "-e", old+"^{commit}"); err == nil {
 				revs = append(revs, old)
 			}
 		}
-		found, _, err := r.checkList(ctx, pin, policy, revs...)
+		found, _, err = r.checkList(ctx, pin, policy, revs...)
 		if err != nil {
 			return nil, err
 		}

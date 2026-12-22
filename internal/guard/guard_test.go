@@ -23,6 +23,10 @@ func newRepo(t *testing.T) guard.Repo {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
+	// An "ssh" that answers "ssh -G" without reading the developer's SSH config.
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "ssh"), []byte("#!/bin/sh\nfor last; do :; done\necho \"hostname ${last#*@}\"\n"), 0o755)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	run(t, dir, "init", "-q", "-b", "main")
 	run(t, dir, "config", "user.name", "Ada")
 	run(t, dir, "config", "user.email", "ada@work.test")
@@ -130,7 +134,7 @@ func TestRevisionCannotInjectOptions(t *testing.T) {
 	if _, _, err := r.CheckCommits(ctx, guard.Pin{}, work, "--all"); err == nil {
 		t.Fatal("an option must not be accepted as a revision")
 	}
-	if _, err := r.LoadPolicy(ctx, "--all"); err == nil {
+	if _, _, err := r.LoadPolicy(ctx, "--all"); err == nil {
 		t.Fatal("an option must not be accepted as a policy revision")
 	}
 }
@@ -142,7 +146,7 @@ func TestPolicyComesFromBaseRevision(t *testing.T) {
 	run(t, r.Dir, "add", ".")
 	base := commit(t, r)
 	os.WriteFile(file, []byte(`{"version":1,"allowedEmailDomains":["home.test"]}`), 0o644)
-	p, err := r.LoadPolicy(ctx, base)
+	p, _, err := r.LoadPolicy(ctx, base)
 	if err != nil || !p.EmailAllowed("ada@work.test") || p.EmailAllowed("ada@home.test") {
 		t.Fatalf("%+v %v", p, err)
 	}

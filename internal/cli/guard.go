@@ -25,6 +25,13 @@ func report(cmd *cobra.Command, violations []guard.Violation) error {
 	for _, v := range violations {
 		fmt.Fprintln(w, "  "+v.String())
 	}
+	shown := map[string]bool{}
+	for _, v := range violations {
+		if v.Fix != "" && !shown[v.Fix] {
+			shown[v.Fix] = true
+			fmt.Fprintln(w, "  fix: "+v.Fix)
+		}
+	}
 	return &ExitError{Code: exitBlocked}
 }
 
@@ -62,7 +69,7 @@ func newInitCmd() *cobra.Command {
 			if _, err := f.Write(append(data, '\n')); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Created %s. Commit it so your team gets the same rules.\n", guard.PolicyFile)
+			fmt.Fprintf(cmd.OutOrStdout(), "Created %s. Commit and merge it: the hooks read the committed version.\n", guard.PolicyFile)
 			return nil
 		},
 	}
@@ -85,7 +92,7 @@ func newPinCmd() *cobra.Command {
 				return errors.New("--email must be an email address")
 			}
 			repo := guard.Repo{Dir: "."}
-			policy, err := repo.LoadPolicy(cmd.Context(), "")
+			policy, _, err := repo.LoadPolicy(cmd.Context(), "")
 			if err != nil {
 				return err
 			}
@@ -115,7 +122,7 @@ func newVerifyCmd() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, repo := cmd.Context(), guard.Repo{Dir: "."}
-			policy, err := repo.LoadPolicy(ctx, policyRef)
+			policy, source, err := repo.LoadPolicy(ctx, policyRef)
 			if err != nil {
 				return err
 			}
@@ -137,6 +144,14 @@ func newVerifyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			hooks, err := repo.HookStatus(ctx)
+			if err != nil {
+				return err
+			}
+			if source == "" {
+				source = "none"
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Policy: %s\nHooks: %s\n", source, hooks)
 			found, err := repo.CheckIdentity(ctx, pin, policy)
 			if err != nil {
 				return err
@@ -186,13 +201,17 @@ func newHookCmd() *cobra.Command {
 		Args:   cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, repo := cmd.Context(), guard.Repo{Dir: "."}
-			policy, err := repo.LoadPolicy(ctx, "")
+			policy, _, err := repo.LoadPolicy(ctx, "")
 			if err != nil {
 				return err
 			}
 			pin, err := repo.LoadPin(ctx)
 			if err != nil {
 				return err
+			}
+			// A clone with no rules has nothing to enforce.
+			if policy == nil && pin.Email == "" {
+				return nil
 			}
 			var found []guard.Violation
 			switch args[0] {

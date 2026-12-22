@@ -97,3 +97,36 @@ func (r Repo) UninstallHooks(ctx context.Context) error {
 	}
 	return nil
 }
+
+// HookStatus describes whether the installed hooks will be run by Git.
+func (r Repo) HookStatus(ctx context.Context) (string, error) {
+	custom, err := r.config(ctx, "--get", "core.hooksPath")
+	if err != nil {
+		return "", err
+	}
+	if custom != "" {
+		return fmt.Sprintf("not detected (core.hooksPath is %q; if your own hooks call git-pinverity, this cannot confirm it)", custom), nil
+	}
+	dir, err := r.hookDir(ctx)
+	if err != nil {
+		return "", err
+	}
+	var missing []string
+	for _, name := range Hooks {
+		_, managed, err := ours(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
+		if !managed {
+			missing = append(missing, name)
+		}
+	}
+	switch len(missing) {
+	case 0:
+		return "active", nil
+	case len(Hooks):
+		return "not installed (run 'git pinverity hook install')", nil
+	default:
+		return "partly installed, missing " + strings.Join(missing, ", "), nil
+	}
+}

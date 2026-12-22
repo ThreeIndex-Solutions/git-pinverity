@@ -10,16 +10,17 @@ jobs:
   identity:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27.5'
           cache: false
-      - run: go install github.com/threeindex/git-pinverity/cmd/git-pinverity@v0.1.0
+      # A published Go module version cannot be swapped: the Go checksum database records it.
+      - run: go install github.com/threeindex/git-pinverity/cmd/git-pinverity@v0.2.0
       - name: Check commits against the base branch policy
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

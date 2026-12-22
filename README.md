@@ -6,11 +6,13 @@
 
 A personal email in a client repository. Company code pushed to a personal remote. Unsigned commits in a repository that requires signing. These are easy mistakes to make and awkward to undo once they are in shared history. `git-pinverity` blocks them before they happen.
 
-It is a single binary, it runs locally, and it makes no network calls.
+It is a single binary that runs locally. It has no server and sends nothing anywhere.
 
 ## Install
 
-Requires Git and Go 1.27.5 or newer.
+Download a binary for macOS or Linux from the [latest release](https://github.com/threeindex/git-pinverity/releases/latest), check it against `SHA256SUMS`, rename it to `git-pinverity`, make it executable and put it on your `PATH`. Only Git is needed to run it.
+
+Or build it with Go 1.27.5 or newer:
 
 ```bash
 go install github.com/threeindex/git-pinverity/cmd/git-pinverity@latest
@@ -41,6 +43,7 @@ A blocked commit looks like this:
 git-pinverity: blocked
   author: ada@personal.dev is not allowed by .pinverity.json
   committer: ada@personal.dev is not allowed by .pinverity.json
+  fix: commit with an allowed address: check git config user.email, the GIT_AUTHOR_EMAIL and GIT_COMMITTER_EMAIL variables, and --author
 ```
 
 ## Commands
@@ -51,7 +54,7 @@ git-pinverity: blocked
 | `git pinverity init` | Creates a team policy, `.pinverity.json`. |
 | `git pinverity hook install` | Adds `pre-commit`, `pre-merge-commit` and `pre-push` hooks. Existing hooks are never overwritten. |
 | `git pinverity hook uninstall` | Removes only the hooks it added. |
-| `git pinverity verify` | Checks your current identity, or a range of commits with `--range`. |
+| `git pinverity verify` | Checks your current identity and shows which policy applies and whether the hooks are active. With `--range`, checks commits. |
 
 Exit status is `0` when everything passes, `3` when a rule is broken and `1` on any other error.
 
@@ -73,8 +76,23 @@ Exit status is `0` when everything passes, `3` when a rule is broken and `1` on 
 | `allowedRemotes` | Where the repository may be pushed. `*` matches one path segment, and a trailing `/**` matches any depth. |
 | `requireSignedCommits` | Commits must carry a signature. |
 | `ignoreAuthors` | Check only committers. Useful when you accept patches from outside your organization. |
+| `allowGitHubWebCommits` | Accept commits whose committer is GitHub's web interface (`noreply@github.com`), such as merges made there. Authors are still checked. |
 
 Unknown fields are rejected, so a typing mistake cannot silently switch a rule off.
+
+Add bot authors, such as Dependabot's `49699333+dependabot[bot]@users.noreply.github.com`, to `allowedEmails`.
+
+## Which rules apply
+
+The hooks read the policy from committed history, so editing the file does not change the rules until the change is committed and merged. The first of these that has a policy wins: `origin/HEAD`, `origin/main`, `origin/master`, local `main`, local `master`, `HEAD`. Before the file has been committed to any of them, the working copy is used. `git pinverity verify` shows which one applies.
+
+A clone with no policy and no pinned identity is left alone by the hooks.
+
+## What a push checks
+
+- **Destination.** SSH host aliases are resolved with `ssh -G`, so they are judged by the host SSH would really connect to. This reads your SSH configuration. `ssh.github.com` counts as `github.com`.
+- **Commits.** Only commits that are not yet on any remote you have fetched. Work already published elsewhere, such as upstream commits in a fork, is not checked again.
+- **Annotated tags.** The tagger must be allowed.
 
 ## Enforce it in CI
 
@@ -82,21 +100,13 @@ Local hooks catch honest mistakes, but anyone can skip them with `--no-verify`. 
 
 The example reads the policy from the base branch, so editing `.pinverity.json` in a pull request does not change the rules applied to it. The workflow file is a different matter: a pull request can edit it. Require review from a code owner for `.github/` and `.pinverity.json`.
 
-## Known limitations in 0.1.0
-
-This is a pre-release. Fixes for the following are in progress.
-
-- Local hooks read `.pinverity.json` from the working tree, so an uncommitted edit changes the rules they apply.
-- SSH host aliases such as `git@github-work:org/repo`, and `ssh.github.com`, are refused as unknown destinations.
-- Syncing commits from another project into a fork, or pushing existing history to a second remote, can be refused.
-- In CI, commits created by GitHub's web interface are refused unless their addresses are listed in `allowedEmails`.
-- On a branch without a policy file and with no pinned identity, the hooks refuse every commit.
-- Annotated tags are not checked, and large first pushes are slow.
-
 ## What it does not do
 
 - It does not verify who created a signature. It checks that one is present. Use your Git host's signature verification for that.
 - It does not check which account an SSH key belongs to.
+- Hooks are installed per clone. A new clone is unprotected until you run `git pinverity hook install`.
+- With several push URLs, each is checked in turn. An allowed one may already have received the push when a later one is refused.
+- A custom SSH configuration passed through `GIT_SSH_COMMAND` or `core.sshCommand` is not consulted when resolving aliases.
 - It is not access control. Use branch protection and repository permissions for that.
 - It is tested on macOS and Linux. Windows is not supported yet.
 
