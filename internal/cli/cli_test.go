@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/threeindex/git-pinverity/internal/cli"
+	"github.com/ThreeIndex-Solutions/git-pinverity/internal/cli"
 )
 
 // enterRepo moves into a new repository that ignores the developer's own Git setup.

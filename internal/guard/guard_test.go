@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/threeindex/git-pinverity/internal/guard"
+	"github.com/ThreeIndex-Solutions/git-pinverity/internal/guard"
 )
 
 // newRepo creates an isolated repository that ignores the developer's own Git setup.

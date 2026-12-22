@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- The project moved to `github.com/ThreeIndex-Solutions/git-pinverity`. Use the new path with `go install`. Behavior is unchanged.
+
 ## 0.2.0
 
 Fixes for problems found in 0.1.0.

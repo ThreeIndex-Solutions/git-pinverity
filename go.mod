@@ -1,4 +1,4 @@
-module github.com/threeindex/git-pinverity
+module github.com/ThreeIndex-Solutions/git-pinverity
 
 go 1.27.5
 

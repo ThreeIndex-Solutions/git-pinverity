@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/threeindex/git-pinverity/internal/cli"
+	"github.com/ThreeIndex-Solutions/git-pinverity/internal/cli"
 )
 
 func main() {

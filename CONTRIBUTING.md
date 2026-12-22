@@ -7,7 +7,7 @@ Bug reports, ideas and pull requests are welcome.
 Requires Go 1.27.5 or newer and Git.
 
 ```bash
-git clone https://github.com/threeindex/git-pinverity.git
+git clone https://github.com/ThreeIndex-Solutions/git-pinverity.git
 cd git-pinverity
 make test
 ```

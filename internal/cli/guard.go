@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/threeindex/git-pinverity/internal/guard"
+	"github.com/ThreeIndex-Solutions/git-pinverity/internal/guard"
 )
 
 const exitBlocked = 3

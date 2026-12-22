@@ -10,7 +10,7 @@ It is a single binary that runs locally. It has no server and sends nothing anyw
 
 ## Install
 
-Download a binary for macOS or Linux from the [latest release](https://github.com/threeindex/git-pinverity/releases/latest), check it against `SHA256SUMS`, rename it to `git-pinverity`, make it executable and put it on your `PATH`. Only Git is needed to run it.
+Download a binary for macOS or Linux from the [latest release](https://github.com/ThreeIndex-Solutions/git-pinverity/releases/latest), check it against `SHA256SUMS`, rename it to `git-pinverity`, make it executable and put it on your `PATH`. Only Git is needed to run it.
 
 The macOS binaries are not notarized by Apple, so macOS may block one that was downloaded with a browser. After checking it against `SHA256SUMS`, remove the quarantine flag, or use `go install` below instead:
 
@@ -21,7 +21,7 @@ xattr -d com.apple.quarantine git-pinverity
 Or build it with Go 1.27.5 or newer:
 
 ```bash
-go install github.com/threeindex/git-pinverity/cmd/git-pinverity@latest
+go install github.com/ThreeIndex-Solutions/git-pinverity/cmd/git-pinverity@latest
 ```
 
 Because the binary is named `git-pinverity`, Git runs it as `git pinverity`.

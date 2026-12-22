@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/threeindex/git-pinverity/internal/cli"
+	"github.com/ThreeIndex-Solutions/git-pinverity/internal/cli"
 )
 
 const teamPolicy = `{"version":1,"allowedEmailDomains":["work.test"],"allowedRemotes":["github.com/acme/*"]}`

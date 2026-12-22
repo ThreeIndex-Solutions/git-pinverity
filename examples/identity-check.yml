@@ -20,7 +20,7 @@ jobs:
           go-version: '1.27.5'
           cache: false
       # A published Go module version cannot be swapped: the Go checksum database records it.
-      - run: go install github.com/threeindex/git-pinverity/cmd/git-pinverity@v0.2.0
+      - run: go install github.com/ThreeIndex-Solutions/git-pinverity/cmd/git-pinverity@v0.2.1
       - name: Check commits against the base branch policy
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
