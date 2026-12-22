@@ -80,7 +80,18 @@ Unknown fields are rejected, so a typing mistake cannot silently switch a rule o
 
 Local hooks catch honest mistakes, but anyone can skip them with `--no-verify`. To enforce the policy, run the same check on pull requests. Copy [`examples/identity-check.yml`](examples/identity-check.yml) to `.github/workflows/`, then make the job a required status check.
 
-The example reads the policy from the base branch, so a pull request cannot loosen the rules that apply to it.
+The example reads the policy from the base branch, so editing `.pinverity.json` in a pull request does not change the rules applied to it. The workflow file is a different matter: a pull request can edit it. Require review from a code owner for `.github/` and `.pinverity.json`.
+
+## Known limitations in 0.1.0
+
+This is a pre-release. Fixes for the following are in progress.
+
+- Local hooks read `.pinverity.json` from the working tree, so an uncommitted edit changes the rules they apply.
+- SSH host aliases such as `git@github-work:org/repo`, and `ssh.github.com`, are refused as unknown destinations.
+- Syncing commits from another project into a fork, or pushing existing history to a second remote, can be refused.
+- In CI, commits created by GitHub's web interface are refused unless their addresses are listed in `allowedEmails`.
+- On a branch without a policy file and with no pinned identity, the hooks refuse every commit.
+- Annotated tags are not checked, and large first pushes are slow.
 
 ## What it does not do
 
